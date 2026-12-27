@@ -29,7 +29,7 @@ payload, mu-law 8kHz by default), stop. We send back media events with
 base64 audio to speak into the call.
 
 ## 5. Test order
-1. DRY_RUN=true npm start -> check CSV queue count, calls nobody.
+1. npm run build && npm run dry -> check CSV queue count, calls nobody.
 2. Call your own number only (TEST_NUMBER in .env).
 3. Check webhook logs + transcript log.
 4. Only then real list, small batch, calling hours, opt-in numbers.
