@@ -1,0 +1,6 @@
+.env
+node_modules/
+contacts.csv
+called_log.csv
+suppression.txt
+*.log

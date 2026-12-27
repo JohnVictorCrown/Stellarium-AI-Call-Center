@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stellarium AI Caller</title>
+<style>
+body{margin:0;font-family:Inter,Helvetica,Arial,sans-serif;background:#12002b;background:linear-gradient(180deg,#210004,#1a002e 30%,#030e33 60%,#001d00 88%,#000);color:#e6e2f5;min-height:100vh}
+.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}
+h1{color:#fff;text-transform:uppercase;letter-spacing:3px;font-size:22px;text-align:center}
+.eyebrow{color:#00ffff;text-align:center;font-size:11px;letter-spacing:3px;text-transform:uppercase}
+.card{background:#161029;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;margin:16px 0}
+label{display:block;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#b8b3d9;margin:14px 0 6px}
+input,select,textarea{width:100%;box-sizing:border-box;background:#0d0a24;color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:11px;font-size:15px}
+button{background:linear-gradient(90deg,#00fcf8,#00d89c);color:#000;border:0;border-radius:999px;padding:12px 26px;font-weight:700;letter-spacing:1px;text-transform:uppercase;cursor:pointer;margin:8px 8px 0 0}
+button.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid rgba(255,255,255,.1);text-align:left}
+.stat{display:inline-block;margin-right:18px}.stat b{color:#00ffff;font-size:20px}
+#log{white-space:pre-wrap;font-size:13px;color:#b8b3d9;max-height:240px;overflow:auto}
+</style></head><body><div class="wrap">
+<div class="eyebrow">Stellarium Foundation</div><h1>AI Caller</h1>
+
+<div class="card"><h3>1. Contacts CSV</h3>
+<input type="file" id="csv" accept=".csv,text/csv">
+<div style="margin-top:12px"><span class="stat">US numbers <b id="nTotal">0</b></span><span class="stat">Queued <b id="nQueue">0</b></span><span class="stat">Called <b id="nCalled">0</b></span><span class="stat">Suppressed <b id="nSupp">0</b></span></div>
+<div style="overflow:auto;max-height:260px;margin-top:10px"><table id="tbl"><thead><tr><th>Number</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+</div>
+
+<div class="card"><h3>2. AI Pipeline Options</h3>
+<label>Whisper (transcription)</label>
+<select id="asr"><option value="local">Local faster-whisper — free</option><option value="api">Hosted Whisper API — cheap</option></select>
+<label>LLM provider</label>
+<select id="llm"><option value="groq">Groq — free tier</option><option value="gemini">Gemini — free tier</option><option value="openrouter">OpenRouter — free models</option><option value="ollama">Ollama local — free</option><option value="openai">OpenAI — paid</option></select>
+<label>LLM model</label><input id="model" placeholder="e.g. llama-3.1-8b-instant">
+<label>LLM API key (stored only in this browser)</label><input id="llmkey" type="password" autocomplete="off">
+<label>TTS voice</label>
+<select id="tts"><option value="piper">Piper local — free</option><option value="edge">Edge TTS — free</option><option value="hosted">Hosted TTS — paid</option></select>
+<label>Sales system prompt / script</label>
+<textarea id="prompt" rows="7">You are a polite sales operator for the Stellarium Foundation, calling on behalf of John Victor. Disclose you are an AI assistant. Follow the script, handle objections calmly, never pressure, never lie, offer to end the call anytime. Goal: [DEFINE THE OFFER]. Keep replies short, one or two sentences.</textarea>
+<button class="ghost" id="saveSettings">Save settings</button>
+</div>
+
+<div class="card"><h3>3. Telnyx</h3>
+<label>Server URL (webhooks + media stream)</label><input id="server" placeholder="https://your-server.example.com">
+<label>From number</label><input id="from" placeholder="+1...">
+<p style="color:#b8b3d9;font-size:13px">API keys go in server .env, never in browser. See docs-webhooks.md.</p>
+</div>
+
+<div class="card"><h3>4. Dialer</h3>
+<button id="dry">Dry run (calls nobody)</button>
+<button id="start">Start calling</button>
+<button class="ghost" id="pause">Pause</button>
+<div id="log"></div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let contacts=JSON.parse(localStorage.getItem('contacts')||'[]');
+function save(){localStorage.setItem('contacts',JSON.stringify(contacts));render();}
+function render(){
+  $('nTotal').textContent=contacts.length;
+  $('nQueue').textContent=contacts.filter(c=>c.status==='queued').length;
+  $('nCalled').textContent=contacts.filter(c=>c.status==='called').length;
+  $('nSupp').textContent=contacts.filter(c=>c.status==='suppressed').length;
+  document.querySelector('#tbl tbody').innerHTML=contacts.slice(0,200).map(c=>`<tr><td>${c.number}</td><td>${c.status}</td></tr>`).join('');
+}
+function extractUS(text){
+  const found=text.match(/\+?1?[\s().-]*\d{3}[\s().-]*\d{3}[\s().-]*\d{4}/g)||[];
+  const out=new Set();
+  for(const s of found){let d=s.replace(/\D/g,'');if(d.length===10)d='1'+d;if(d.length===11&&d[0]==='1')out.add('+'+d);}
+  return [...out];
+}
+$('csv').addEventListener('change',async e=>{
+  const text=await e.target.files[0].text();
+  const nums=extractUS(text);
+  const existing=new Set(contacts.map(c=>c.number));
+  let added=0;
+  for(const n of nums) if(!existing.has(n)){contacts.push({number:n,status:'queued'});added++;}
+  log(`CSV loaded: ${nums.length} US numbers found, ${added} new, duplicates skipped.`);
+  save();
+});
+function log(m){$('log').textContent+=m+'\n';$('log').scrollTop=1e9;}
+$('saveSettings').onclick=()=>{
+  const s={asr:$('asr').value,llm:$('llm').value,model:$('model').value,tts:$('tts').value,prompt:$('prompt').value,server:$('server').value,from:$('from').value};
+  localStorage.setItem('settings',JSON.stringify(s));log('Settings saved in this browser.');
+};
+try{const s=JSON.parse(localStorage.getItem('settings')||'{}');for(const k of['asr','llm','model','tts','prompt','server','from'])if(s[k])$(k).value=s[k];}catch(e){}
+$('dry').onclick=()=>log('Dry run: would call '+contacts.filter(c=>c.status==='queued').length+' queued US numbers. Nobody called.');
+$('start').onclick=async()=>{
+  const server=$('server').value.trim();
+  if(!server){log('Set server URL first. Browser controls, server dials via Telnyx.');return;}
+  const next=contacts.find(c=>c.status==='queued');
+  if(!next){log('Queue empty.');return;}
+  log('Requesting server to call '+next.number+' ...');
+  try{
+    const r=await fetch(server+'/api/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:next.number})});
+    log('Server: '+r.status+' '+(await r.text()).slice(0,200));
+  }catch(err){log('Server unreachable: '+err.message);}
+};
+$('pause').onclick=()=>log('Paused.');
+render();
+</script></body></html>
