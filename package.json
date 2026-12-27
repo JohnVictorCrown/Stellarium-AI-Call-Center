@@ -1,0 +1,1 @@
+{"name":"telnyx-ai-caller","version":"0.1.0","type":"module","scripts":{"start":"node server.js","dry":"DRY_RUN=true node server.js"},"dependencies":{"express":"^4.19.2","ws":"^8.17.0"}}
